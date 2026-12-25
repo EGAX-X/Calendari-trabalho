@@ -738,4 +738,221 @@
           let badge = '';
           let badgeColor = '#94a3b8';
 
-          if (status === 
+          if (status === 'normal') {
+            fill = 'rgba(34, 197, 94, 0.22)';
+            stroke = '#22c55e';
+            badge = `${s.normalRate}€`;
+            badgeColor = '#22c55e';
+          } else if (status === 'extra') {
+            fill = 'rgba(245, 158, 11, 0.24)';
+            stroke = '#f59e0b';
+            badge = `${s.extraRate}€+`;
+            badgeColor = '#f59e0b';
+          } else if (status === 'rest') {
+            fill = 'rgba(129, 140, 248, 0.22)';
+            stroke = '#818cf8';
+            badge = 'Folga';
+            badgeColor = '#818cf8';
+          }
+
+          ctx.fillStyle = fill;
+          roundRect(ctx, x, y, cellW, cellH, 14);
+          ctx.fill();
+
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = stroke;
+          ctx.stroke();
+
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = '700 28px system-ui, -apple-system, sans-serif';
+          ctx.fillText(String(day), x + 14, y + 38);
+
+          if (badge) {
+            ctx.textAlign = 'right';
+            ctx.fillStyle = badgeColor;
+            ctx.font = '700 22px system-ui, -apple-system, sans-serif';
+            ctx.fillText(badge, x + cellW - 12, y + cellH - 16);
+          }
+        }
+
+        const footerY = gridY + rows * (cellH + gap) + 24;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '600 24px system-ui, -apple-system, sans-serif';
+        ctx.fillText(
+          `Normais: ${s.normalDays.length} (${formatCurrency(s.normalTotal)})   |   Extra: ${s.extraDays.length} (${formatCurrency(s.extraTotal)})   |   Folgas: ${s.restDays.length}`,
+          pad,
+          footerY + 34
+        );
+
+        canvas.toBlob(blob => resolve(blob), 'image/png');
+      });
+    }
+
+    async function downloadPng() {
+      const blob = await renderCalendarPngBlob();
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const m = String(currentDate.getMonth() + 1).padStart(2, '0');
+      a.href = url;
+      a.download = `calendario-${currentDate.getFullYear()}-${m}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast('PNG do calendário transferido.');
+    }
+
+    function render() {
+      const s = getMonthSummary();
+
+      monthLabel.textContent = currentDate.toLocaleDateString('pt-PT', {
+        month: 'long',
+        year: 'numeric'
+      });
+
+      calendarDays.innerHTML = '';
+
+      const firstDayRaw = new Date(s.year, s.month, 1).getDay();
+      const startOffset = (firstDayRaw + 6) % 7;
+
+      const today = new Date();
+      const todayKey = formatDateKey(today.getFullYear(), today.getMonth(), today.getDate());
+
+      for (let i = 0; i < startOffset; i++) {
+        const empty = document.createElement('div');
+        empty.className = 'day empty';
+        calendarDays.appendChild(empty);
+      }
+
+      for (let day = 1; day <= s.daysInMonth; day++) {
+        const key = formatDateKey(s.year, s.month, day);
+        const status = state.marks[key] || null;
+
+        const cell = document.createElement('div');
+        cell.className = 'day';
+        if (key === todayKey) cell.classList.add('today');
+        if (status) cell.classList.add(status);
+
+        const num = document.createElement('div');
+        num.className = 'day-num';
+        num.textContent = day;
+
+        const badge = document.createElement('div');
+        badge.className = 'day-badge';
+        if (status === 'normal') {
+          badge.textContent = `${Number(state.normalRate)}€`;
+        } else if (status === 'extra') {
+          badge.textContent = `${Number(state.extraRate)}€+`;
+        } else if (status === 'rest') {
+          badge.textContent = 'Folga';
+        }
+
+        cell.appendChild(num);
+        cell.appendChild(badge);
+
+        cell.addEventListener('click', () => {
+          if (activeMode === 'clear') {
+            delete state.marks[key];
+          } else if (state.marks[key] === activeMode) {
+            delete state.marks[key];
+          } else {
+            state.marks[key] = activeMode;
+          }
+          saveState();
+          render();
+        });
+
+        calendarDays.appendChild(cell);
+      }
+
+      normalCountEl.textContent = s.normalDays.length;
+      extraCountEl.textContent = s.extraDays.length;
+      restCountEl.textContent = s.restDays.length;
+      totalDaysEl.textContent = s.normalDays.length + s.extraDays.length;
+      totalMoneyEl.textContent = formatCurrency(s.totalMoney);
+    }
+
+    document.getElementById('shareWhatsApp').addEventListener('click', async () => {
+      const text = buildWhatsAppMessage();
+      const blob = await renderCalendarPngBlob();
+      const m = String(currentDate.getMonth() + 1).padStart(2, '0');
+      const fileName = `calendario-${currentDate.getFullYear()}-${m}.png`;
+
+      if (blob && navigator.canShare) {
+        const file = new File([blob], fileName, { type: 'image/png' });
+        if (navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({
+              title: `Calendário ${getTitleMonth()}`,
+              text,
+              files: [file]
+            });
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+      }
+
+      await downloadPng();
+      const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
+      const opened = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!opened && navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast('PNG transferido e texto copiado — anexa a imagem no WhatsApp.');
+        } catch {
+          showToast('PNG transferido — abre o WhatsApp e anexa manualmente.');
+        }
+      } else {
+        showToast('PNG transferido — anexa a imagem no WhatsApp.');
+      }
+    });
+
+    document.getElementById('downloadPng').addEventListener('click', downloadPng);
+
+    document.getElementById('prevMonth').addEventListener('click', () => {
+      currentDate.setMonth(currentDate.getMonth() - 1);
+      render();
+    });
+
+    document.getElementById('nextMonth').addEventListener('click', () => {
+      currentDate.setMonth(currentDate.getMonth() + 1);
+      render();
+    });
+
+    normalRateInput.addEventListener('input', () => {
+      state.normalRate = parseFloat(normalRateInput.value) || 0;
+      saveState();
+      render();
+    });
+
+    extraRateInput.addEventListener('input', () => {
+      state.extraRate = parseFloat(extraRateInput.value) || 0;
+      saveState();
+      render();
+    });
+
+    document.getElementById('clearMonth').addEventListener('click', () => {
+      const year = currentDate.getFullYear();
+      const month = String(currentDate.getMonth() + 1).padStart(2, '0');
+      const prefix = `${year}-${month}-`;
+
+      Object.keys(state.marks).forEach(key => {
+        if (key.startsWith(prefix)) {
+          delete state.marks[key];
+        }
+      });
+
+      saveState();
+      render();
+    });
+
+    updateModeUI();
+    render();
+  </script>
+</body>
+</html>
